@@ -1,8 +1,12 @@
+import { pool } from "./db";
+
 const BASE_URL = (process.env.BASE_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const KEY = process.env.AGENTTRACE_KEY;
 const TOTAL = Number(process.env.TOTAL ?? 20000);
 const BATCH = Number(process.env.BATCH ?? 50);
 const CONC = Number(process.env.CONC ?? 10);
+const PROJECT = process.env.LOADTEST_PROJECT ?? "loadtest";
+const DRAIN_TIMEOUT_MS = Number(process.env.DRAIN_TIMEOUT_MS ?? 120000);
 const WARMUP_BATCHES = 10;
 const SPANS_PER_TRACE = 10;
 
@@ -47,7 +51,7 @@ function makeBatch(b: number) {
 interface Result {
   ms: number;
   ok: boolean;
-  saved: number;
+  accepted: number;
 }
 
 async function send(b: number): Promise<Result> {
@@ -61,12 +65,12 @@ async function send(b: number): Promise<Result> {
     });
     if (!res.ok) {
       await res.text().catch(() => "");
-      return { ms: performance.now() - t0, ok: false, saved: 0 };
+      return { ms: performance.now() - t0, ok: false, accepted: 0 };
     }
-    const data = (await res.json()) as { saved?: number };
-    return { ms: performance.now() - t0, ok: true, saved: data.saved ?? 0 };
+    const data = (await res.json()) as { received?: number };
+    return { ms: performance.now() - t0, ok: true, accepted: data.received ?? 0 };
   } catch {
-    return { ms: performance.now() - t0, ok: false, saved: 0 };
+    return { ms: performance.now() - t0, ok: false, accepted: 0 };
   }
 }
 
@@ -85,37 +89,106 @@ async function runBatches(from: number, count: number): Promise<Result[]> {
   return results;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function spanCount(projectId: number): Promise<number> {
+  const r = await pool.query("SELECT count(*)::int AS n FROM spans WHERE project_id = $1", [
+    projectId,
+  ]);
+  return r.rows[0].n;
+}
+
+async function waitForCount(projectId: number, target: number): Promise<boolean> {
+  const deadline = Date.now() + DRAIN_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if ((await spanCount(projectId)) >= target) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+async function serverMode(): Promise<string> {
+  try {
+    const res = await fetch(`${BASE_URL}/health`);
+    const data = (await res.json()) as { ingest_mode?: string };
+    return data.ingest_mode ?? "unknown";
+  } catch {
+    return "unreachable";
+  }
+}
+
 async function main() {
-  const nBatches = Math.ceil(TOTAL / BATCH);
-  console.log(`Target: ${BASE_URL}`);
+  const proj = await pool.query(
+    "SELECT id FROM projects WHERE name = $1 ORDER BY id DESC LIMIT 1",
+    [PROJECT]
+  );
+  if (proj.rowCount === 0) {
+    console.error(`No project named '${PROJECT}'. Create it: npm run create-project -- "${PROJECT}"`);
+    process.exitCode = 1;
+    return;
+  }
+  const projectId: number = proj.rows[0].id;
+
+  await pool.query("DELETE FROM ingest_queue WHERE project_id = $1", [projectId]);
+  const cleared = await pool.query("DELETE FROM spans WHERE project_id = $1", [projectId]);
+
+  console.log(`Target: ${BASE_URL} (server ingest mode: ${await serverMode()})`);
   console.log(`Config: ${TOTAL} spans, ${BATCH} per request, ${CONC} parallel requests`);
+  console.log(`Cleared ${cleared.rowCount} old '${PROJECT}' spans before starting`);
+
+  const nBatches = Math.ceil(TOTAL / BATCH);
 
   const warm = await runBatches(0, WARMUP_BATCHES);
-  const warmSaved = warm.reduce((sum, r) => sum + r.saved, 0);
+  const warmAccepted = warm.reduce((sum, r) => sum + r.accepted, 0);
+  if (!(await waitForCount(projectId, warmAccepted))) {
+    console.error("Warmup spans never reached the spans table. Is the worker running?");
+    process.exitCode = 1;
+    return;
+  }
 
   const t0 = performance.now();
   const results = await runBatches(WARMUP_BATCHES, nBatches);
-  const seconds = (performance.now() - t0) / 1000;
+  const acceptSeconds = (performance.now() - t0) / 1000;
 
   const good = results.filter((r) => r.ok);
   const errors = results.length - good.length;
-  const saved = good.reduce((sum, r) => sum + r.saved, 0);
+  const accepted = good.reduce((sum, r) => sum + r.accepted, 0);
+
+  const expected = warmAccepted + accepted;
+  const drained = await waitForCount(projectId, expected);
+  const totalSeconds = (performance.now() - t0) / 1000;
+  const finalCount = await spanCount(projectId);
+
   const lat = good.map((r) => r.ms).sort((a, b) => a - b);
   const pct = (p: number) =>
     lat.length ? lat[Math.min(lat.length - 1, Math.floor(lat.length * p))] : NaN;
   const mean = lat.length ? lat.reduce((a, b) => a + b, 0) / lat.length : NaN;
 
   console.log("");
-  console.log(`Time:        ${seconds.toFixed(2)} s`);
-  console.log(`Requests:    ${results.length} (errors: ${errors})`);
-  console.log(`Spans saved: ${saved} (plus ${warmSaved} during warmup)`);
-  console.log(`Database should now hold: ${saved + warmSaved} loadtest spans`);
+  console.log(`Requests:       ${results.length} (errors: ${errors})`);
+  console.log(`Spans accepted: ${accepted}`);
   console.log(
-    `Throughput:  ${(saved / seconds).toFixed(0)} spans/s (${(results.length / seconds).toFixed(1)} requests/s)`
+    `Accepted in:    ${acceptSeconds.toFixed(2)} s -> ${(accepted / acceptSeconds).toFixed(0)} spans/s accepted (${(results.length / acceptSeconds).toFixed(1)} requests/s)`
   );
+  if (drained && finalCount === expected) {
+    console.log(
+      `Saved in:       ${totalSeconds.toFixed(2)} s -> ${(accepted / totalSeconds).toFixed(0)} spans/s end to end`
+    );
+    console.log(`Check:          all ${expected} spans are in the spans table`);
+  } else {
+    console.log(
+      `NOT DRAINED:    ${finalCount} of ${expected} spans are in the spans table after ${DRAIN_TIMEOUT_MS / 1000} s (is the worker running?)`
+    );
+    process.exitCode = 1;
+  }
   console.log(
     `Latency per request (ms): mean ${mean.toFixed(1)} | p50 ${pct(0.5).toFixed(1)} | p95 ${pct(0.95).toFixed(1)} | p99 ${pct(0.99).toFixed(1)} | max ${lat[lat.length - 1]?.toFixed(1)}`
   );
 }
 
-main();
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => pool.end());

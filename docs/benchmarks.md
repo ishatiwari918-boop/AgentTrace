@@ -39,3 +39,19 @@ Overhead per call: about 3.9 us on average. All 22,000 spans sent (including war
 4. In another terminal in `server/`: `$env:AGENTTRACE_KEY = "<loadtest key>"`, then `npm run loadtest`.
 5. Delete the test data between runs: `DELETE FROM spans WHERE project_id = (SELECT id FROM projects WHERE name = 'loadtest');`
 6. Repeat three times and report the middle run.
+
+## Direct vs queue mode (100,000 spans, 50 per request, 10 parallel)
+
+| Mode | Accepted spans/s | End-to-end spans/s | p50 (ms) | p99 (ms) |
+|---|---|---|---|---|
+| direct (bulk insert) | 17,896 | 17,756 | 25.9 | 55.0 |
+| queue, 1 worker | 27,741 | 7,800 | 16.5 | 34.4 |
+
+Queue runs (accepted / end-to-end): 26,994 / 7,890, 27,741 / 7,352, 27,764 / 7,800.
+Direct p99 across three runs ranged 55.0 to 100.0 ms.
+
+Queue mode returns sooner and has lower latency because a request only writes one
+row to `ingest_queue`. A single worker saves spans more slowly than direct mode
+because it also reads the JSON back and deletes the queue rows. The queue trades
+peak write speed for durability (spans are stored before the API replies) and for
+isolation from database slowdowns.

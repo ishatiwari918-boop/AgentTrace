@@ -22,6 +22,9 @@ App + SDK  ->  Ingestion API  ->  Queue  ->  Worker  ->  PostgreSQL
                                   GitHub Action  <-  Eval engine <-+
 ```
 
+Status: SDK, ingestion API, queue and worker are built. Query API, dashboard,
+eval engine and GitHub Action are planned.
+
 ## In scope (v1)
 - Nested spans (traces as trees)
 - Batched, non-blocking SDK that never breaks the host app
@@ -36,17 +39,55 @@ App + SDK  ->  Ingestion API  ->  Queue  ->  Worker  ->  PostgreSQL
 - Replaying traces with a different model
 - SDKs for languages other than TypeScript/JavaScript
 
+## Data model
+| Table | Purpose |
+|---|---|
+| projects | One per app being observed |
+| api_keys | Stores only a SHA-256 hash and a short prefix of each key |
+| spans | One row per step, UNIQUE (project_id, span_id) |
+| ingest_queue | Accepted requests waiting to be saved (JSONB payload) |
+
+A span has trace_id, span_id, parent_id, name, start/end time and, for LLM calls,
+model, token counts and estimated cost. Spans with the same trace_id form a tree
+through parent_id (see span-format.md). Indexes: (project_id, trace_id) to load
+one trace, (project_id, start_time DESC) to list recent activity.
+
 ## Key decisions
 | Decision | Why | Alternative considered |
 |---|---|---|
-| PostgreSQL for storage | Familiar, reliable, fast enough for 1M+ spans with indexes and partitioning | ClickHouse (faster analytics, but more setup) |
-| Queue between API and database | Absorbs traffic bursts and keeps the API fast | Writing directly to the database |
+| PostgreSQL for storage | Familiar, reliable, fast enough with indexes (large-volume query tests are planned) | ClickHouse (faster analytics, but more setup) |
+| Queue between API and database | Spans are stored before the API replies, and bursts do not slow the app | Writing directly to the database |
+| Queue is a Postgres table (FOR UPDATE SKIP LOCKED) | No extra service, and several workers can run safely without taking the same rows | Redis or Kafka (better at very high volume, more to run) |
+| Bulk multi-row INSERT | About 7x faster than one INSERT per span (2,911 to 21,552 spans/s) | One INSERT per span |
+| ON CONFLICT (project_id, span_id) DO NOTHING | Retries and duplicate deliveries never create duplicate spans | Checking for existing rows first (slower, racy) |
 | SDK batches in memory | Fewer network calls, lower overhead | One request per span |
+| SDK retries with backoff and jitter | Survives short outages. 429, 5xx and network errors retry, other 4xx are dropped | Retrying everything (would loop on bad data) |
+| SDK queue is capped (10,000 spans) | Memory cannot grow without limit if the server is down | Unbounded queue |
 | SDK swallows its own errors | Monitoring must never crash the app it monitors | Throwing errors to the caller |
+| Nested spans through AsyncLocalStorage | Child spans find their parent automatically across await, nobody passes IDs around | Passing a context object through every function |
+| API keys stored as SHA-256 hashes | A database leak does not expose working keys. Keys are shown once | Storing keys in plain text |
+| Batch limit of 500 spans | One request cannot hog the server (413 above the limit) | No limit |
 
-## Success metrics (fill in with real numbers later)
-- SDK overhead per call: 3.9 us mean, 17.3 us p99 (20,000 calls, local, empty function)
-- Ingestion throughput: ___ spans/sec
-- Dashboard query time at ___ spans: ___ ms
-- Chaos test: ___ spans lost out of ___
-- Regressions caught by the GitHub Action on CodeMind: ___
+## Ingest modes
+INGEST_MODE selects the behaviour:
+- direct: the API inserts spans and replies { received, saved }.
+- queue: the API writes one row to ingest_queue and replies { received, queued }.
+  Here 202 means "accepted and queued", not yet saved.
+
+The worker claims up to WORKER_CLAIM requests in one transaction, inserts their
+spans, deletes the queue rows and commits. If anything fails it rolls back and the
+rows are retried. Together with the idempotent insert, a crash does not lose or
+duplicate spans (a full chaos test is planned).
+
+Measured trade-off (100,000 spans, 50 per request, 10 parallel requests):
+- Queue replies faster: 27,741 vs 17,896 spans/s accepted, p99 34.4 ms vs 55.0 ms.
+- One worker saves slower than direct mode: 7,800 vs 17,756 spans/s end to end.
+
+So the queue is chosen for durability and burst handling, not for raw write speed.
+More workers are the next lever. See benchmarks.md.
+
+## Failure behaviour
+| Situation | What happens |
+|---|---|
+| Server down | SDK keeps spans in its capped memory queue and retries with backoff |
+|

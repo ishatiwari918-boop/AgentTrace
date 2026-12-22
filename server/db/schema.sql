@@ -36,3 +36,11 @@ CREATE TABLE IF NOT EXISTS spans (
 
 CREATE INDEX IF NOT EXISTS idx_spans_project_trace ON spans (project_id, trace_id);
 CREATE INDEX IF NOT EXISTS idx_spans_project_time  ON spans (project_id, start_time DESC);
+
+CREATE TABLE IF NOT EXISTS ingest_queue (
+  id          BIGSERIAL PRIMARY KEY,
+  project_id  INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  payload     JSONB NOT NULL,
+  span_count  INT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
