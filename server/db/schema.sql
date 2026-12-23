@@ -44,3 +44,16 @@ CREATE TABLE IF NOT EXISTS ingest_queue (
   span_count  INT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE ingest_queue ADD COLUMN IF NOT EXISTS attempts   INT NOT NULL DEFAULT 0;
+ALTER TABLE ingest_queue ADD COLUMN IF NOT EXISTS last_error TEXT;
+
+CREATE TABLE IF NOT EXISTS dead_letter (
+  id          BIGSERIAL PRIMARY KEY,
+  project_id  INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  payload     JSONB NOT NULL,
+  span_count  INT NOT NULL,
+  attempts    INT NOT NULL,
+  last_error  TEXT,
+  queued_at   TIMESTAMPTZ NOT NULL,
+  failed_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
