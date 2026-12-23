@@ -10,7 +10,8 @@
   "migrate": "tsx src/migrate.ts",
   "create-project": "tsx src/create-project.ts",
   "loadtest": "tsx src/loadtest.ts",
-  "worker": "tsx src/worker.ts"
+  "worker": "tsx src/worker.ts",
+  "chaos": "tsx src/chaos.ts"
 },
   "keywords": [],
   "author": "",

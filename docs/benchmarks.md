@@ -89,3 +89,35 @@ The difference is inside the run-to-run spread (about 16,400 to 19,500 spans/s).
 Reproduce: `Get-Content server\bench\seed-1m.sql -Raw | docker compose exec -T db psql -U agenttrace -d agenttrace`
 then `Get-Content server\bench\queries.sql -Raw | docker compose exec -T db psql -U agenttrace -d agenttrace`
 (run the second command twice and read the second output).
+
+## Chaos test (worker crashes)
+
+Setup: API in queue mode, 200,000 uniquely numbered spans sent in requests of 50
+(5 in parallel). A supervisor hard-kills the worker process every 1.5 to 3.5 seconds
+and restarts it, with no clean shutdown, while spans are being sent and drained.
+Every 10th request is sent twice on purpose to simulate an SDK retry after a timeout.
+After the queue drains, the database is checked against the spans the API acknowledged
+with 202.
+
+| Run | Spans acknowledged | Worker killed | Lost | Duplicated | Dead letters | Queue left |
+|---|---|---|---|---|---|---|
+| 1 | 200,000 | 12 | 0 | 0 | 0 | 0 |
+| 2 | 200,000 | 8 | 0 | 0 | 0 | 0 |
+| 3 | 200,000 | 8 | 0 | 0 | 0 | 0 |
+
+Result: 0 of 600,000 acknowledged spans lost or duplicated across 28 worker kills,
+including 1,200 duplicate deliveries.
+
+Why it holds: the worker saves spans and deletes their queue rows in one database
+transaction, so a crash rolls both back and the requests are picked up again, and the
+unique constraint on (project_id, span_id) with ON CONFLICT DO NOTHING makes repeated
+saves harmless.
+
+Scope: this covers worker crashes and duplicate deliveries. It does not cover the API
+process crashing or PostgreSQL itself going down. A span is only guaranteed once the API
+has replied 202 (spans in the SDK's memory queue are lost if the app process dies
+before they are sent).
+
+Reproduce: `npm run create-project -- "chaos"`, set `AGENTTRACE_KEY`, start the API with
+`INGEST_MODE=queue` (no worker running), then `TOTAL=200000 CHAOS_MAX_MS=90000 DRAIN_TIMEOUT_MS=180000 npm run chaos`
+(in PowerShell, set each variable with `$env:NAME = "value"` first).
