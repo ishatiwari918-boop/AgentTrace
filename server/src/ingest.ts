@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool } from "./db";
 import { apiKeyAuth } from "./auth";
 import { insertSpans } from "./spans";
+import { takeTokens } from "./ratelimit";
 
 export const INGEST_MODE: "queue" | "direct" =
   process.env.INGEST_MODE === "queue" ? "queue" : "direct";
@@ -22,6 +23,15 @@ router.post("/v1/ingest", apiKeyAuth, async (req, res) => {
   }
   if (spans.length > MAX_BATCH) {
     res.status(413).json({ error: `Max ${MAX_BATCH} spans per request` });
+    return;
+  }
+    const limit = takeTokens(res.locals.projectId, spans.length);
+  if (!limit.ok) {
+    res.set("Retry-After", String(limit.retryAfterSec));
+    res.status(429).json({
+      error: "Rate limit exceeded for this project",
+      retry_after_seconds: limit.retryAfterSec,
+    });
     return;
   }
 

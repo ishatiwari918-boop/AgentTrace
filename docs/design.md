@@ -22,8 +22,7 @@ App + SDK  ->  Ingestion API  ->  Queue  ->  Worker  ->  PostgreSQL
                                   GitHub Action  <-  Eval engine <-+
 ```
 
-Status: SDK, ingestion API, queue and worker are built. Query API, dashboard,
-eval engine and GitHub Action are planned.
+Status: SDK, ingestion API, queue, worker (retries and dead-letter table) and per-project rate limit are built. Query API, dashboard, eval engine and GitHub Action are planned.
 
 ## In scope (v1)
 - Nested spans (traces as trees)
@@ -67,6 +66,7 @@ one trace, (project_id, start_time DESC) to list recent activity.
 | Nested spans through AsyncLocalStorage | Child spans find their parent automatically across await, nobody passes IDs around | Passing a context object through every function |
 | API keys stored as SHA-256 hashes | A database leak does not expose working keys. Keys are shown once | Storing keys in plain text |
 | Batch limit of 500 spans | One request cannot hog the server (413 above the limit) | No limit |
+| Per-project token-bucket rate limit (RATE_LIMIT_SPANS_PER_SEC, off by default) | One noisy project cannot flood the server. Excess requests get 429 with Retry-After, and the SDK retries them with backoff. It is kept in memory, so it covers one API process; several API servers would need a shared store such as Redis | A global limit (punishes everyone) or no limit |
 
 ## Ingest modes
 INGEST_MODE selects the behaviour:
@@ -91,3 +91,5 @@ More workers are the next lever. See benchmarks.md.
 |---|---|
 | Server down | SDK keeps spans in its capped memory queue and retries with backoff |
 |
+| One request keeps failing | The worker retries it up to 5 times, then moves it to the dead_letter table. Good requests are not blocked |
+| A project sends too much | The API returns 429 with Retry-After. The SDK waits and retries |

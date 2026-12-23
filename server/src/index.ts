@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import { pool } from "./db";
 import ingest, { INGEST_MODE } from "./ingest";
+import { RATE_LIMIT } from "./ratelimit";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -21,12 +22,29 @@ app.get("/health", async (_req, res) => {
     // table missing: run npm run migrate
   }
 
-  res.json({ status: "ok", db: "up", queue_depth: queueDepth, ingest_mode: INGEST_MODE });
+  res.json({
+    status: "ok",
+    db: "up",
+    queue_depth: queueDepth,
+    ingest_mode: INGEST_MODE,
+    rate_limit_spans_per_sec: RATE_LIMIT > 0 ? RATE_LIMIT : "off",
+  });
 });
 
 app.use(ingest);
 
 const port = Number(process.env.PORT) || 4000;
-app.listen(port, () =>
-  console.log(`AgentTrace server on :${port} (ingest mode: ${INGEST_MODE})`)
-);
+const server = app.listen(port);
+
+server.on("listening", () => {
+  console.log(`AgentTrace server on :${port} (ingest mode: ${INGEST_MODE})`);
+});
+
+server.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(`Port ${port} is already in use. Stop the other server first.`);
+  } else {
+    console.error("Server error:", err.message);
+  }
+  process.exit(1);
+});
