@@ -55,3 +55,37 @@ row to `ingest_queue`. A single worker saves spans more slowly than direct mode
 because it also reads the JSON back and deletes the queue rows. The queue trades
 peak write speed for durability (spans are stored before the API replies) and for
 isolation from database slowdowns.
+
+## Query speed at 1,000,000 spans
+
+Data: 1,000,000 spans in 125,000 traces (8 spans each) spread over 14 days, 2% errors.
+Second run of each query (warm cache), PostgreSQL in Docker on a laptop.
+
+| Query | Before | After | Plan after |
+|---|---|---|---|
+| Newest 50 traces | 0.26 ms | 0.28 ms | index scan (existing index) |
+| One trace (8 spans) | 0.21 ms | 0.24 ms | index scan (existing index) |
+| Daily stats, last 7 days (about 500,000 spans) | 976 ms | 385 ms | index-only scan + in-memory hash aggregate |
+| Newest 50 errors | 0.76 ms | 2.77 ms | index scan (existing index) |
+
+The first three fixes were measured one at a time for the daily stats query:
+976 ms (full table scan, sort spilled to disk), 652 ms with a covering index
+(project_id, start_time) INCLUDE (end_time, parent_id, status, cost_usd), and
+385 ms when the query is allowed 64 MB of sort memory (work_mem), which lets it
+use a hash aggregate instead of an on-disk sort. The app sets work_mem for that
+query only. The other three queries were already fast with the original indexes,
+so no index was added for them. The 0.76 to 2.77 ms change on the errors query is
+cache noise.
+
+Cost of the extra index on ingestion (direct mode, 100,000 spans, 3 runs each):
+
+| | Accepted spans/s (median) | End-to-end spans/s | p50 | p99 |
+|---|---|---|---|---|
+| Before the index | 17,896 | 17,756 | 25.9 ms | 55.0 ms |
+| After the index | 17,442 | 17,318 | 26.4 ms | 55.4 ms |
+
+The difference is inside the run-to-run spread (about 16,400 to 19,500 spans/s).
+
+Reproduce: `Get-Content server\bench\seed-1m.sql -Raw | docker compose exec -T db psql -U agenttrace -d agenttrace`
+then `Get-Content server\bench\queries.sql -Raw | docker compose exec -T db psql -U agenttrace -d agenttrace`
+(run the second command twice and read the second output).

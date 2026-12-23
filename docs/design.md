@@ -44,17 +44,21 @@ Status: SDK, ingestion API, queue, worker (retries and dead-letter table) and pe
 | projects | One per app being observed |
 | api_keys | Stores only a SHA-256 hash and a short prefix of each key |
 | spans | One row per step, UNIQUE (project_id, span_id) |
-| ingest_queue | Accepted requests waiting to be saved (JSONB payload) |
+| ingest_queue | Accepted requests waiting to be saved (JSONB payload, attempt counter, last error) |
+| dead_letter | Requests that failed 5 times, kept for inspection |
 
 A span has trace_id, span_id, parent_id, name, start/end time and, for LLM calls,
 model, token counts and estimated cost. Spans with the same trace_id form a tree
-through parent_id (see span-format.md). Indexes: (project_id, trace_id) to load
-one trace, (project_id, start_time DESC) to list recent activity.
+through parent_id (see span-format.md).
+
+Indexes on spans: (project_id, trace_id) to load one trace, (project_id, start_time DESC)
+to list recent activity, and a covering index (project_id, start_time) INCLUDE
+(end_time, parent_id, status, cost_usd) for dashboard statistics.
 
 ## Key decisions
 | Decision | Why | Alternative considered |
 |---|---|---|
-| PostgreSQL for storage | Familiar, reliable, fast enough with indexes (large-volume query tests are planned) | ClickHouse (faster analytics, but more setup) |
+| PostgreSQL for storage | Familiar, reliable, and fast enough with indexes (measured at 1,000,000 spans, see benchmarks.md) | ClickHouse (faster analytics, but more setup) |
 | Queue between API and database | Spans are stored before the API replies, and bursts do not slow the app | Writing directly to the database |
 | Queue is a Postgres table (FOR UPDATE SKIP LOCKED) | No extra service, and several workers can run safely without taking the same rows | Redis or Kafka (better at very high volume, more to run) |
 | Bulk multi-row INSERT | About 7x faster than one INSERT per span (2,911 to 21,552 spans/s) | One INSERT per span |
@@ -67,6 +71,7 @@ one trace, (project_id, start_time DESC) to list recent activity.
 | API keys stored as SHA-256 hashes | A database leak does not expose working keys. Keys are shown once | Storing keys in plain text |
 | Batch limit of 500 spans | One request cannot hog the server (413 above the limit) | No limit |
 | Per-project token-bucket rate limit (RATE_LIMIT_SPANS_PER_SEC, off by default) | One noisy project cannot flood the server. Excess requests get 429 with Retry-After, and the SDK retries them with backoff. It is kept in memory, so it covers one API process; several API servers would need a shared store such as Redis | A global limit (punishes everyone) or no limit |
+| Covering index (project_id, start_time) INCLUDE (end_time, parent_id, status, cost_usd) | Lets the daily stats query use an index-only scan. Measured: no visible effect on ingest speed | Adding an index per query (not needed, the others were already fast) |
 
 ## Ingest modes
 INGEST_MODE selects the behaviour:
@@ -75,9 +80,10 @@ INGEST_MODE selects the behaviour:
   Here 202 means "accepted and queued", not yet saved.
 
 The worker claims up to WORKER_CLAIM requests in one transaction, inserts their
-spans, deletes the queue rows and commits. If anything fails it rolls back and the
-rows are retried. Together with the idempotent insert, a crash does not lose or
-duplicate spans (a full chaos test is planned).
+spans, deletes the queue rows and commits. If a batch fails, the worker retries the
+requests one by one, so a single bad request cannot block good ones. A request that
+fails 5 times moves to the dead_letter table. Together with the idempotent insert, a
+crash does not lose or duplicate spans (a full chaos test is planned).
 
 Measured trade-off (100,000 spans, 50 per request, 10 parallel requests):
 - Queue replies faster: 27,741 vs 17,896 spans/s accepted, p99 34.4 ms vs 55.0 ms.
@@ -90,6 +96,21 @@ More workers are the next lever. See benchmarks.md.
 | Situation | What happens |
 |---|---|
 | Server down | SDK keeps spans in its capped memory queue and retries with backoff |
-|
+| Duplicate delivery | Ignored by the unique constraint |
+| Worker crashes mid-batch | Transaction rolls back, rows are picked up again |
+| Worker stopped | API keeps accepting requests, queue_depth in /health grows |
 | One request keeps failing | The worker retries it up to 5 times, then moves it to the dead_letter table. Good requests are not blocked |
 | A project sends too much | The API returns 429 with Retry-After. The SDK waits and retries |
+| Bad span data | Rejected at the API with 400 and a clear message |
+
+## Success metrics
+- SDK overhead per call: about 3.9 us added on average (traced 4.1 us mean,
+  17.3 us p99; 20,000 calls, local, empty function)
+- Ingestion throughput (direct mode): 17,442 spans/s accepted, 17,318 end to end
+  (median of 3 runs, 100,000 spans, with the covering index)
+- Ingestion throughput (queue mode, 1 worker): 27,741 spans/s accepted,
+  7,800 end to end
+- Bulk insert vs one-per-span: 21,552 vs 2,911 spans/s (about 7x)
+- Dashboard queries at 1,000,000 spans: trace list, single trace and recent errors under 3 ms; 7-day daily stats 385 ms (976 ms before indexing)
+- Chaos test: ___ spans lost out of ___
+- Regressions caught by the GitHub Action on CodeMind: ___
