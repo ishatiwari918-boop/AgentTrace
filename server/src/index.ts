@@ -6,6 +6,7 @@ import { RATE_LIMIT } from "./ratelimit";
 import users from "./users";
 import projects from "./projects";
 import traces from "./traces";
+import stats from "./stats";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -34,10 +35,12 @@ app.get("/health", async (_req, res) => {
   });
 });
 
+
 app.use(ingest);
 app.use(users);
 app.use(projects);
 app.use(traces);
+app.use(stats);
 
 const port = Number(process.env.PORT) || 4000;
 const server = app.listen(port);

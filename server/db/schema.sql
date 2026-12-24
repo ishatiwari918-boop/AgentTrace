@@ -57,9 +57,11 @@ CREATE TABLE IF NOT EXISTS dead_letter (
   queued_at   TIMESTAMPTZ NOT NULL,
   failed_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_spans_project_time_cover
+CREATE INDEX IF NOT EXISTS idx_spans_project_time_cover2
   ON spans (project_id, start_time)
-  INCLUDE (end_time, parent_id, status, cost_usd);
+  INCLUDE (end_time, parent_id, status, cost_usd, tokens_in, tokens_out);
+
+DROP INDEX IF EXISTS idx_spans_project_time_cover;
 
   CREATE TABLE IF NOT EXISTS users (
   id            SERIAL PRIMARY KEY,
