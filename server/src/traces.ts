@@ -134,5 +134,124 @@ router.get(
     });
   })
 );
+export function orderSpans(rows: any[]): { row: any; depth: number }[] {
+  const known = new Set<string>(rows.map((r) => r.span_id));
+  const children = new Map<string, any[]>();
+  const roots: any[] = [];
+
+  for (const r of rows) {
+    if (r.parent_id && r.parent_id !== r.span_id && known.has(r.parent_id)) {
+      const list = children.get(r.parent_id) ?? [];
+      list.push(r);
+      children.set(r.parent_id, list);
+    } else {
+      roots.push(r);
+    }
+  }
+
+  const out: { row: any; depth: number }[] = [];
+  const visited = new Set<string>();
+  const stack: { row: any; depth: number }[] = [];
+  for (let i = roots.length - 1; i >= 0; i--) stack.push({ row: roots[i], depth: 0 });
+
+  while (stack.length > 0) {
+    const { row, depth } = stack.pop()!;
+    if (visited.has(row.span_id)) continue;
+    visited.add(row.span_id);
+    out.push({ row, depth });
+    const kids = children.get(row.span_id) ?? [];
+    for (let i = kids.length - 1; i >= 0; i--) stack.push({ row: kids[i], depth: depth + 1 });
+  }
+
+  // spans caught in a parent loop are never reached from a root: add them at the end
+  for (const r of rows) {
+    if (!visited.has(r.span_id)) out.push({ row: r, depth: 0 });
+  }
+  return out;
+}
+
+const MAX_TRACE_SPANS = 5000;
+
+router.get(
+  "/v1/projects/:id/traces/:traceId",
+  safe(async (req, res) => {
+    const projectId = parseId(req.params.id);
+    const traceId = req.params.traceId;
+    if (
+      projectId === null ||
+      typeof traceId !== "string" ||
+      traceId.length < 1 ||
+      traceId.length > 200 ||
+      !(await ownsProject(res.locals.userId, projectId))
+    ) {
+      res.status(404).json({ error: "Trace not found" });
+      return;
+    }
+
+    const { rows } = await pool.query(
+      `SELECT id, span_id, parent_id, name, kind, start_time, end_time, input, output,
+              model, tokens_in, tokens_out, cost_usd, status, error, metadata
+         FROM spans
+        WHERE project_id = $1 AND trace_id = $2
+        ORDER BY start_time, id
+        LIMIT ${MAX_TRACE_SPANS + 1}`,
+      [projectId, traceId]
+    );
+
+    if (rows.length === 0) {
+      res.status(404).json({ error: "Trace not found" });
+      return;
+    }
+
+    const truncated = rows.length > MAX_TRACE_SPANS;
+    const spans = truncated ? rows.slice(0, MAX_TRACE_SPANS) : rows;
+
+    const startMs = (r: any) => new Date(r.start_time).getTime();
+    const endMs = (r: any) => new Date(r.end_time).getTime();
+    const traceStart = Math.min(...spans.map(startMs));
+    const traceEnd = Math.max(...spans.map(endMs));
+
+    let tokens = 0;
+    let cost = 0;
+    let errors = 0;
+    for (const r of spans) {
+      tokens += (r.tokens_in ?? 0) + (r.tokens_out ?? 0);
+      cost += Number(r.cost_usd ?? 0);
+      if (r.status === "error") errors++;
+    }
+
+    res.json({
+      trace: {
+        trace_id: traceId,
+        start_time: new Date(traceStart).toISOString(),
+        end_time: new Date(traceEnd).toISOString(),
+        duration_ms: traceEnd - traceStart,
+        span_count: spans.length,
+        error_count: errors,
+        tokens,
+        cost_usd: cost,
+        truncated,
+      },
+      spans: orderSpans(spans).map(({ row, depth }) => ({
+        span_id: row.span_id,
+        parent_id: row.parent_id,
+        name: row.name,
+        kind: row.kind,
+        depth,
+        offset_ms: startMs(row) - traceStart,
+        duration_ms: endMs(row) - startMs(row),
+        status: row.status,
+        error: row.error,
+        model: row.model,
+        tokens_in: row.tokens_in,
+        tokens_out: row.tokens_out,
+        cost_usd: row.cost_usd === null ? null : Number(row.cost_usd),
+        input: row.input,
+        output: row.output,
+        metadata: row.metadata,
+      })),
+    });
+  })
+);
 
 export default router;
