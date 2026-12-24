@@ -11,7 +11,8 @@
     "create-project": "tsx src/create-project.ts",
     "loadtest": "tsx src/loadtest.ts",
     "worker": "tsx src/worker.ts",
-    "chaos": "tsx src/chaos.ts"
+    "chaos": "tsx src/chaos.ts",
+    "test": "node --import tsx --test tests/api.test.ts"
   },
   "keywords": [],
   "author": "",

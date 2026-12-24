@@ -1,0 +1,60 @@
+import "dotenv/config";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+import { pool } from "./db";
+import ingest, { INGEST_MODE } from "./ingest";
+import users from "./users";
+import projects from "./projects";
+import traces from "./traces";
+import stats from "./stats";
+import { RATE_LIMIT } from "./ratelimit";
+
+export function createApp() {
+  const app = express();
+  app.use(express.json({ limit: "1mb" }));
+
+  app.get("/health", async (_req, res) => {
+    try {
+      await pool.query("SELECT 1");
+    } catch {
+      res.status(500).json({ status: "error", db: "down" });
+      return;
+    }
+
+    let queueDepth: number | null = null;
+    try {
+      queueDepth = (await pool.query("SELECT count(*)::int AS n FROM ingest_queue")).rows[0].n;
+    } catch {
+      // table missing: run npm run migrate
+    }
+
+    res.json({
+      status: "ok",
+      db: "up",
+      queue_depth: queueDepth,
+      ingest_mode: INGEST_MODE,
+      rate_limit_spans_per_sec: RATE_LIMIT > 0 ? RATE_LIMIT : "off",
+    });
+  });
+
+  app.use(ingest);
+  app.use(users);
+  app.use(projects);
+  app.use(traces);
+  app.use(stats);
+
+  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    if (err?.type === "entity.parse.failed") {
+      res.status(400).json({ error: "Invalid JSON" });
+      return;
+    }
+    if (err?.type === "entity.too.large") {
+      res.status(413).json({ error: "Request body too large" });
+      return;
+    }
+    console.error("unhandled error:", err?.message ?? err);
+    res.status(500).json({ error: "Server error" });
+  });
+
+  return app;
+}

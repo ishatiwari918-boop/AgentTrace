@@ -121,3 +121,31 @@ before they are sent).
 Reproduce: `npm run create-project -- "chaos"`, set `AGENTTRACE_KEY`, start the API with
 `INGEST_MODE=queue` (no worker running), then `TOTAL=200000 CHAOS_MAX_MS=90000 DRAIN_TIMEOUT_MS=180000 npm run chaos`
 (in PowerShell, set each variable with `$env:NAME = "value"` first).
+
+## API endpoint timings at 1,000,000 spans
+
+Data: the 1,000,000-span project from the query benchmark (125,000 traces).
+Measured from PowerShell with `Invoke-RestMethod` on the same laptop, so each figure
+includes about 10 to 20 ms of client overhead. 20 requests per endpoint (stats: 10),
+warm cache unless noted.
+
+| Endpoint | Median | p95 | Max |
+|---|---|---|---|
+| Trace list, first page (50 traces) | 9.5 ms | 13.2 ms | 61.1 ms |
+| Trace list, page 101 (about 5,000 traces deep) | 11.0 ms | 13.8 ms | 31.4 ms |
+| Trace list, errors only | 13.6 ms | 17.6 ms | 31.6 ms |
+| One trace (8 spans) | 7.5 ms | 9.9 ms | 11.7 ms |
+| Stats, 7 days (about 500,000 spans) | 464 ms | n/a | 1,450 ms (first, cold-cache request) |
+
+Cursor paging keeps deep pages as fast as the first page (11.0 ms vs 9.5 ms median).
+
+Stats query: the covering index first included only end_time, parent_id, status and
+cost_usd. The stats endpoint also sums tokens, which forced table lookups; adding
+tokens_in and tokens_out to the index took warm runs from about 494 to 601 ms down to
+430 to 437 ms. The query runs with work_mem set to 64 MB for that one transaction.
+The API's totals were checked against the same query run directly in SQL
+(traces, error spans, tokens and cost all matched).
+
+Automated tests: `npm test` runs 12 API tests against the real database
+(accounts, project isolation between users, key revocation, pagination, filters,
+trace tree ordering, stats totals).

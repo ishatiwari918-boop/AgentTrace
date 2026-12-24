@@ -27,8 +27,7 @@ export function parseId(value: string | string[] | undefined): number | null {
 
 export async function ownsProject(userId: number, projectId: number): Promise<boolean> {
   const { rowCount } = await pool.query(
-    "SELECT 1 FROM projects WHERE id = $1 AND owner_id = $2",
-    [projectId, userId]
+    "SELECT 1 FROM projects WHERE id = $1 AND owner_id = $2",    [projectId, userId]
   );
   return (rowCount ?? 0) > 0;
 }
