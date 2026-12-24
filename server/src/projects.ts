@@ -11,7 +11,7 @@ const MAX_PROJECTS = 20;
 const MAX_ACTIVE_KEYS = 10;
 
 type Handler = (req: Request, res: Response) => Promise<void>;
-const safe = (fn: Handler) => async (req: Request, res: Response) => {
+export const safe = (fn: Handler) => async (req: Request, res: Response) => {
   try {
     await fn(req, res);
   } catch (err) {
@@ -20,12 +20,12 @@ const safe = (fn: Handler) => async (req: Request, res: Response) => {
   }
 };
 
-function parseId(value: string | string[] | undefined): number | null {
+export function parseId(value: string | string[] | undefined): number | null {
   if (typeof value !== "string") return null;
   return /^\d{1,9}$/.test(value) ? Number(value) : null;
 }
 
-async function ownsProject(userId: number, projectId: number): Promise<boolean> {
+export async function ownsProject(userId: number, projectId: number): Promise<boolean> {
   const { rowCount } = await pool.query(
     "SELECT 1 FROM projects WHERE id = $1 AND owner_id = $2",
     [projectId, userId]
