@@ -11,17 +11,22 @@ export async function apiKeyAuth(req: Request, res: Response, next: NextFunction
     return;
   }
 
-  const keyHash = createHash("sha256").update(key).digest("hex");
-  const result = await pool.query(
-    "SELECT project_id FROM api_keys WHERE key_hash = $1",
-    [keyHash]
-  );
+  try {
+    const keyHash = createHash("sha256").update(key).digest("hex");
+    const result = await pool.query(
+      "SELECT project_id FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL",
+      [keyHash]
+    );
 
-  if (result.rowCount === 0) {
-    res.status(401).json({ error: "Invalid API key" });
-    return;
+    if (result.rowCount === 0) {
+      res.status(401).json({ error: "Invalid API key" });
+      return;
+    }
+
+    res.locals.projectId = result.rows[0].project_id;
+    next();
+  } catch (err) {
+    console.error("api key check failed:", (err as Error).message);
+    res.status(500).json({ error: "Server error" });
   }
-
-  res.locals.projectId = result.rows[0].project_id;
-  next();
 }
