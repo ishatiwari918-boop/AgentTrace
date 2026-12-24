@@ -60,3 +60,10 @@ CREATE TABLE IF NOT EXISTS dead_letter (
 CREATE INDEX IF NOT EXISTS idx_spans_project_time_cover
   ON spans (project_id, start_time)
   INCLUDE (end_time, parent_id, status, cost_usd);
+
+  CREATE TABLE IF NOT EXISTS users (
+  id            SERIAL PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
