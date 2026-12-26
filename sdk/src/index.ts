@@ -255,3 +255,5 @@ export class AgentTrace {
 }
 export { scorer, exactMatch, contains, retrievalHit, llmJudge, latencyBudget, costBudget, buildJudgePrompt, parseJudgeReply } from "./scorers";
 export type { Scorer, ScorerArgs, ScoreResult } from "./scorers";
+export { evaluate, EvalClient } from "./eval";
+export type { DatasetItem, TaskContext, EvaluateOptions, EvaluateResult } from "./eval";
