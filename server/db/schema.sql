@@ -73,3 +73,22 @@ DROP INDEX IF EXISTS idx_spans_project_time_cover;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_id INT REFERENCES users(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects (owner_id);
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS datasets (
+  id          SERIAL PRIMARY KEY,
+  project_id  INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (project_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS dataset_items (
+  id          BIGSERIAL PRIMARY KEY,
+  dataset_id  INT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+  item_key    TEXT NOT NULL,
+  input       JSONB NOT NULL,
+  expected    JSONB,
+  metadata    JSONB NOT NULL DEFAULT '{}',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (dataset_id, item_key)
+);
