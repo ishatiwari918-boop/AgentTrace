@@ -12,7 +12,7 @@
     "loadtest": "tsx src/loadtest.ts",
     "worker": "tsx src/worker.ts",
     "chaos": "tsx src/chaos.ts",
-    "test": "node --import tsx --test tests/api.test.ts"
+    "test": "node --import tsx --test tests/api.test.ts tests/eval-summary.test.ts"
   },
   "keywords": [],
   "author": "",

@@ -92,3 +92,31 @@ CREATE TABLE IF NOT EXISTS dataset_items (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (dataset_id, item_key)
 );
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+  id          BIGSERIAL PRIMARY KEY,
+  project_id  INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  dataset_id  INT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+  label       TEXT,
+  status      TEXT NOT NULL DEFAULT 'running',
+  config      JSONB NOT NULL DEFAULT '{}',
+  summary     JSONB,
+  started_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_runs_dataset ON eval_runs (dataset_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_eval_runs_project ON eval_runs (project_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+  id          BIGSERIAL PRIMARY KEY,
+  run_id      BIGINT NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+  item_key    TEXT NOT NULL,
+  output      JSONB,
+  scores      JSONB NOT NULL DEFAULT '{}',
+  trace_id    TEXT,
+  latency_ms  INT,
+  cost_usd    NUMERIC(12, 6),
+  error       TEXT,
+  UNIQUE (run_id, item_key)
+);

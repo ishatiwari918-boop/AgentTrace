@@ -9,6 +9,7 @@ import traces from "./traces";
 import stats from "./stats";
 import { RATE_LIMIT } from "./ratelimit";
 import evalDatasets from "./eval-datasets";
+import evalRuns from "./eval-runs";
 
 export function createApp() {
   const app = express();
@@ -44,6 +45,7 @@ export function createApp() {
   app.use(traces);
   app.use(stats);
   app.use(evalDatasets);
+  app.use(evalRuns);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     if (err?.type === "entity.parse.failed") {
