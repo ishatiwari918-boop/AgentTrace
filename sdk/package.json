@@ -7,7 +7,7 @@
   "scripts": {
   "build": "tsc",
   "example": "tsx examples/send-one.ts",
-  "test": "node --import tsx --test tests/pricing.test.ts tests/tracer.test.ts",
+  "test": "node --import tsx --test tests/pricing.test.ts tests/tracer.test.ts tests/scorers.test.ts",
   "bench": "tsx examples/bench.ts"
 },
   "keywords": [],
