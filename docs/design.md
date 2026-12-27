@@ -88,3 +88,26 @@ INGEST_MODE selects the behaviour:
 
 The worker claims up to WORKER_CLAIM requests in one transaction, inserts their
 spans, deletes the queue rows and commits. If a batch fails, the worker
+
+## Evaluation system
+
+Goal: make a quality drop in an LLM app visible as a number, and let CI block a change that causes one.
+
+**Parts**
+- **Datasets** are fixed lists of questions with expected answers. Each item has a stable `key`, so item "q7" in one run is the same item in every other run.
+- **Runs** store one result per item: the output, the scores, latency, cost, an optional error and an optional trace id that links to the trace in the dashboard.
+- **Scorers** run in the SDK, not on the server. A scorer returns a score from 0 to 1 with a pass flag and a reason. The server only stores and aggregates scores, so scorers can use any logic, including an LLM judge, without the server holding provider keys.
+- **Compare** takes two finished runs and gives a verdict, which the GitHub Action uses to pass or fail a pull request.
+
+**Decisions and why**
+- A scorer returns `null` when it does not apply (for example, no expected files for an item). That item is skipped for that scorer instead of being counted as a failure, so one scorer cannot drag down items it does not cover.
+- An item passes only if it has no error, at least one score and every score passed. The pass rate divides by all dataset items, so a run that crashes halfway cannot look good by skipping items.
+- Compare matches items by key. A missing result in the head run counts as a failure, so deleting or crashing on hard items cannot improve the score.
+- A scorer that disappears from the head run fails the comparison. Otherwise a change could pass by removing the scorer that would have caught it.
+- The default limits (5 points of pass rate, 0.10 of a scorer mean) are deliberately loose enough to ignore noise from a small dataset and can be tightened per call. Latency and cost limits are off by default because they vary between machines.
+- A scorer that throws is recorded as a failed score with the reason, so one broken scorer does not lose the whole run.
+- Limits: 500 items or results per request, 5,000 per dataset or run, 20 scorers per item.
+
+**Known limits**
+- LLM judge scores vary between calls, so small differences are noise. Use a dataset of enough items and a limit larger than the noise.
+- Datasets are plain lists. There is no versioning, so changing an item changes what old runs mean. Add new items under new keys when you can.

@@ -101,3 +101,112 @@ not traces.
 ## Health
 
 `GET /health` (no credentials): `{ status, db, queue_depth, ingest_mode, rate_limit_spans_per_sec }`.
+
+## Evaluation API
+
+These endpoints use an API key, like ingest: `Authorization: Bearer at_...`. Datasets and runs belong to the project of the key, so another project's runs always return `404`.
+
+### Datasets
+
+A dataset is a fixed list of test items. Each item has a stable `key`, so the same item can be matched across runs.
+
+**`PUT /v1/eval/datasets/:name/items`** adds or updates items. It creates the dataset if it does not exist.
+
+```json
+{ "items": [
+  { "key": "q1", "input": "Where is login handled?", "expected": { "contains": ["auth"], "files": ["auth.js"] }, "metadata": {} }
+] }
+```
+
+- Up to 500 items per request and 5,000 per dataset.
+- Keys must be unique inside one request (`400` otherwise).
+- An existing key is updated, not duplicated.
+
+**`GET /v1/eval/datasets/:name/items`** returns the items of a dataset.
+
+**`GET /v1/eval/datasets`** lists the datasets of the project.
+
+### Runs
+
+**`POST /v1/eval/runs`** starts a run.
+
+```json
+{ "dataset": "qa", "label": "baseline", "config": { "model": "x" } }
+```
+
+Returns `201` with `{ "run_id": 12, "dataset": "qa", "item_count": 3 }`. `404` if the dataset does not exist.
+
+**`POST /v1/eval/runs/:runId/results`** uploads results (up to 500 per request). Sending the same key again replaces it.
+
+```json
+{ "results": [
+  { "key": "q1",
+    "output": { "answer": "..." },
+    "scores": { "contains": { "score": 1, "passed": true, "reason": "optional" } },
+    "trace_id": "optional", "latency_ms": 840, "cost_usd": 0.0004, "error": null }
+] }
+```
+
+- `score` is a number from 0 to 1. `passed` defaults to `score >= 0.5` if left out.
+- At most 20 scorers per item, at most 5,000 results per run.
+- Returns `{ "saved": 3 }`.
+- `400` for a key that is not in the dataset, a bad score or an empty list. `409` if the run is already finished.
+
+**`POST /v1/eval/runs/:runId/finish`** closes the run and computes the summary. Calling it again returns the same summary.
+
+```json
+{ "run_id": 12, "status": "finished", "summary": {
+  "items_expected": 3, "items_completed": 3, "items_missing": 0, "items_errored": 0,
+  "pass_rate": 0.6667,
+  "scorers": { "contains": { "mean": 0.6667, "pass_rate": 0.6667, "count": 3 } },
+  "latency_ms": { "avg": 200, "p50": 200, "p95": 290 },
+  "cost_usd": 0.0012
+} }
+```
+
+How the summary is calculated:
+- An item **passes** only if it has no error, at least one score, and every score has `passed: true`.
+- `pass_rate` divides by **all items in the dataset**, so an item with no result counts as a failure.
+- A scorer that does not apply to an item (the SDK sends no score for it) is left out of that scorer's `count`.
+
+**`GET /v1/eval/runs?dataset=qa&limit=20`** lists runs, newest first (`limit` 1 to 100).
+
+**`GET /v1/eval/runs/:runId`** returns `{ "run": { ... }, "results": [ ... ] }`.
+
+### Compare two runs
+
+**`GET /v1/eval/compare?base=<runId>&head=<runId>`** compares a new run (`head`) with a baseline (`base`) and returns a verdict. Both runs must be finished and use the same dataset. Items are matched by `key`.
+
+Optional limits (query parameters):
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `max_pass_rate_drop` | `0.05` | Largest allowed fall in pass rate (0 to 1) |
+| `max_scorer_mean_drop` | `0.1` | Largest allowed fall in any scorer's mean (0 to 1) |
+| `max_regressions` | not set | Largest number of items that may go from pass to fail |
+| `max_latency_increase_pct` | not set | Largest allowed rise in p95 latency, in percent |
+| `max_cost_increase_pct` | not set | Largest allowed rise in total cost, in percent |
+
+The verdict is `fail` if any limit is broken, or if a scorer that ran in the base run is missing from the head run. Each broken limit adds a line to `reasons`.
+
+```json
+{
+  "dataset": "qa",
+  "base": { "id": 12, "label": "baseline" },
+  "head": { "id": 13, "label": "change" },
+  "verdict": "fail",
+  "reasons": ["pass rate dropped from 66.7% to 33.3% (limit 5.0 points)"],
+  "items": { "total": 3, "regressed": 1, "improved": 0, "unchanged_pass": 1, "unchanged_fail": 1 },
+  "regressions": [ { "key": "q2", "head_missing": false, "head_error": null,
+                     "failed_scorers": [ { "scorer": "contains", "score": 0, "reason": "missing: beta" } ] } ],
+  "improvements": [],
+  "pass_rate": { "base": 0.6667, "head": 0.3333, "delta": -0.3334 },
+  "scorers": { "contains": { "base": 0.6667, "head": 0.5, "delta": -0.1667 } },
+  "latency_p95_ms": { "base": 290, "head": 120, "change_pct": -58.6 },
+  "cost_usd": { "base": 0.0012, "head": 0.0008, "change_pct": -33.3 }
+}
+```
+
+`regressions` and `improvements` list at most 100 items each (the counts in `items` are always exact).
+
+Errors: `400` missing or invalid parameters or different datasets, `404` unknown run, `409` a run is not finished.
