@@ -31,6 +31,10 @@ function percentile(sorted: number[], p: number): number | null {
   const hi = Math.ceil(pos);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
+export function itemPassed(r: ResultRow): boolean {
+  const entries = Object.values(r.scores ?? {});
+  return !r.error && entries.length > 0 && entries.every((s) => s.passed);
+}
 
 export function summarize(results: ResultRow[], itemsExpected: number): Summary {
   let errored = 0;
@@ -52,7 +56,7 @@ export function summarize(results: ResultRow[], itemsExpected: number): Summary 
       if (s.passed) agg.passed++;
       perScorer.set(name, agg);
     }
-    if (!r.error && entries.length > 0 && entries.every(([, s]) => s.passed)) passedItems++;
+        if (itemPassed(r)) passedItems++;
   }
 
   latencies.sort((a, b) => a - b);
