@@ -149,3 +149,20 @@ The API's totals were checked against the same query run directly in SQL
 Automated tests: `npm test` runs 12 API tests against the real database
 (accounts, project isolation between users, key revocation, pagination, filters,
 trace tree ordering, stats totals).
+
+## Evaluating a real app: CodeMind
+
+The eval system was used on CodeMind, a codebase question-answering app (hybrid search, a relevance filter and a Groq model). The dataset is CodeMind's own 21 questions: 16 that the code can answer and 5 that it cannot (the app should refuse those). The index has 85 chunks.
+
+| Run | Mode | Pass rate | `retrieval_chunk` |
+|---|---|---|---|
+| Baseline | Full pipeline with the model | 81.0% (17 of 21), 0 errors | 75.0% |
+| Retrieval baseline | Search and filter only, no model | 85.7% | 81.3% |
+| Retrieval, degraded index | Three files dropped from the index | 66.7% | 56.3% |
+
+**Planted regression.** The degraded run simulates a bad change to the ignore list that silently drops `router.js`, `auth.js` and `cache.js`. `compare` returned `fail` (pass rate down 19 points, `retrieval_chunk` mean down 0.25) and listed exactly the four affected questions, with what was retrieved instead. It exited with code 1.
+
+**What was learned**
+- Groq's free tier allows 7,000 input tokens per minute and 100 requests per day on the model used. Back-to-back questions hit the per-minute limit, so the runner waits for the time Groq asks for and retries; other errors are not retried. A full model run uses about 42 requests, so only two fit in a day.
+- Because of that limit, the check meant for pull requests is retrieval-only. It makes no model calls and takes about a minute. The full run is for occasional use.
+- With 21 items, one item is worth 4.8 points of pass rate, which is below the default 5-point limit. A single-question regression would not trip that limit by itself, so small datasets should also set `max_regressions=0`.
