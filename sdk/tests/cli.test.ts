@@ -132,3 +132,57 @@ test("bad arguments exit 2, and --help exits 0", async () => {
   assert.equal(await run(["--help"], ENV, h.io, fn), 0);
   assert.match(h.out.join("\n"), /agenttrace compare/);
 });
+
+test("--markdown prints a table report with a marker, the regressions and the limits", async () => {
+  const body = { ...failing, thresholds: { max_pass_rate_drop: 0.05, max_scorer_mean_drop: 0.1 } };
+  const { fn } = fakeFetch(200, body);
+  const c = capture();
+  const code = await run(["compare", "--base", "12", "--head", "13", "--markdown"], ENV, c.io, fn);
+  assert.equal(code, 1);
+  const text = c.out.join("\n");
+  assert.ok(text.startsWith("<!-- agenttrace-eval -->"));
+  assert.match(text, /:x: quality regression/);
+  assert.match(text, /\| Pass rate \| 85\.7% \| 66\.7% \| -19\.0 pts \|/);
+  assert.match(text, /\| retrieval_chunk \(mean\) \| 0\.8125 \| 0\.5625 \| -0\.25 \|/);
+  assert.match(text, /Why this failed/);
+  assert.match(text, /`a05`/);
+  assert.match(text, /wanted auth\.js, kept: nothing/);
+  assert.match(text, /Limits: pass rate may drop at most 5\.0 pts/);
+  assert.ok(!text.includes("at_secretkey123"));
+});
+
+test("--markdown for a passing result says so and has no failure section", async () => {
+  const { fn } = fakeFetch(200, passing);
+  const c = capture();
+  const code = await run(["compare", "--base", "13", "--head", "12", "--markdown"], ENV, c.io, fn);
+  assert.equal(code, 0);
+  const text = c.out.join("\n");
+  assert.match(text, /:white_check_mark: no quality regression/);
+  assert.ok(!text.includes("Why this failed"));
+  assert.match(text, /Improved: `a05`/);
+});
+
+test("--markdown escapes pipe characters so tables do not break", async () => {
+  const body = {
+    ...failing,
+    regressions: [
+      {
+        key: "a05",
+        head_missing: false,
+        head_error: null,
+        failed_scorers: [{ scorer: "retrieval_chunk", score: 0, reason: "kept: a | b" }],
+      },
+    ],
+  };
+  const { fn } = fakeFetch(200, body);
+  const c = capture();
+  await run(["compare", "--base", "12", "--head", "13", "--markdown"], ENV, c.io, fn);
+  assert.match(c.out.join("\n"), /kept: a \\\| b/);
+});
+
+test("--json and --markdown together are rejected", async () => {
+  const { fn, calls } = fakeFetch(200, passing);
+  const c = capture();
+  assert.equal(await run(["compare", "--base", "1", "--head", "2", "--json", "--markdown"], ENV, c.io, fn), 2);
+  assert.equal(calls.length, 0);
+});

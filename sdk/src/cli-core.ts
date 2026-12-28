@@ -18,6 +18,13 @@ export interface CompareResponse {
   scorers: Record<string, { base: number | null; head: number | null; delta: number | null }>;
   latency_p95_ms: { base: number | null; head: number | null; change_pct: number | null };
   cost_usd: { base: number; head: number; change_pct: number | null };
+  thresholds?: {
+    max_pass_rate_drop: number;
+    max_scorer_mean_drop: number;
+    max_regressions?: number;
+    max_latency_increase_pct?: number;
+    max_cost_increase_pct?: number;
+  };
 }
 
 export interface CliIo {
@@ -40,6 +47,7 @@ Options:
   --max-latency-increase-pct <n>    largest allowed rise in p95 latency, in percent
   --max-cost-increase-pct <n>       largest allowed rise in total cost, in percent
   --json                            print the raw JSON result instead of text
+  --markdown                        print a Markdown report (for pull request comments)
   -h, --help                        show this help
 
 The API key is read from the AGENTTRACE_API_KEY environment variable.
@@ -75,6 +83,84 @@ export function formatText(d: CompareResponse): string {
   return lines.join("\n");
 }
 
+export const COMMENT_MARKER = "<!-- agenttrace-eval -->";
+
+const esc = (s: string): string => s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+const signed = (n: number, digits: number, suffix = ""): string =>
+  `${n > 0 ? "+" : ""}${n.toFixed(digits)}${suffix}`;
+const mdRun = (r: { id: number; label: string | null }): string =>
+  r.label ? `\`${r.label}\` (run ${r.id})` : `run ${r.id}`;
+const MAX_ROWS = 20;
+
+export function formatMarkdown(d: CompareResponse): string {
+  const ok = d.verdict === "pass";
+  const L: string[] = [];
+  L.push(COMMENT_MARKER);
+  L.push(`## AgentTrace eval: ${ok ? ":white_check_mark: no quality regression" : ":x: quality regression"}`);
+  L.push("");
+  L.push(`Dataset \`${d.dataset}\`, base ${mdRun(d.base)} compared with head ${mdRun(d.head)}.`);
+  L.push("");
+  L.push("| Metric | Base | Head | Change |");
+  L.push("|---|---|---|---|");
+
+  const pr = d.pass_rate;
+  L.push(
+    `| Pass rate | ${pct(pr.base)} | ${pct(pr.head)} | ${pr.delta === null ? "n/a" : signed(pr.delta * 100, 1, " pts")} |`
+  );
+  for (const [name, s] of Object.entries(d.scorers)) {
+    L.push(
+      `| ${esc(name)} (mean) | ${s.base ?? "n/a"} | ${s.head ?? "n/a"} | ${s.delta === null ? "n/a" : signed(s.delta, 2)} |`
+    );
+  }
+  const ms = (v: number | null): string => (v === null ? "n/a" : `${v} ms`);
+  const lat = d.latency_p95_ms;
+  L.push(
+    `| p95 latency | ${ms(lat.base)} | ${ms(lat.head)} | ${lat.change_pct === null ? "n/a" : signed(lat.change_pct, 1, "%")} |`
+  );
+  const cost = d.cost_usd;
+  L.push(
+    `| Cost | $${cost.base} | $${cost.head} | ${cost.change_pct === null ? "n/a" : signed(cost.change_pct, 1, "%")} |`
+  );
+
+  if (!ok && d.reasons.length > 0) {
+    L.push("", "**Why this failed**", "");
+    for (const r of d.reasons) L.push(`- ${esc(r)}`);
+  }
+
+  const i = d.items;
+  L.push(
+    "",
+    `**${i.regressed} regressed, ${i.improved} improved, ${i.unchanged_pass} still pass, ${i.unchanged_fail} still fail** (${i.total} items)`
+  );
+  if (d.regressions.length > 0) {
+    L.push("", "| Regressed item | What went wrong |", "|---|---|");
+    for (const r of d.regressions.slice(0, MAX_ROWS)) {
+      const why = r.head_missing
+        ? "no result in the head run"
+        : r.head_error ?? r.failed_scorers.map((f) => `${f.scorer}: ${f.reason ?? "failed"}`).join("; ");
+      L.push(`| \`${esc(r.key)}\` | ${esc(why)} |`);
+    }
+    const more = i.regressed - Math.min(d.regressions.length, MAX_ROWS);
+    if (more > 0) L.push("", `...and ${more} more.`);
+  }
+  if (d.improvements.length > 0) {
+    L.push("", `Improved: ${d.improvements.slice(0, MAX_ROWS).map((x) => `\`${esc(x.key)}\``).join(", ")}`);
+  }
+
+  const t = d.thresholds;
+  if (t) {
+    const parts = [
+      `pass rate may drop at most ${(t.max_pass_rate_drop * 100).toFixed(1)} pts`,
+      `a scorer mean at most ${t.max_scorer_mean_drop}`,
+    ];
+    if (t.max_regressions !== undefined) parts.push(`regressions at most ${t.max_regressions}`);
+    if (t.max_latency_increase_pct !== undefined) parts.push(`p95 latency at most +${t.max_latency_increase_pct}%`);
+    if (t.max_cost_increase_pct !== undefined) parts.push(`cost at most +${t.max_cost_increase_pct}%`);
+    L.push("", `<sub>Limits: ${parts.join(", ")}.</sub>`);
+  }
+  return L.join("\n");
+}
+
 export async function run(
   argv: string[],
   env: Record<string, string | undefined>,
@@ -91,6 +177,7 @@ export async function run(
         head: { type: "string" },
         url: { type: "string" },
         json: { type: "boolean" },
+        markdown: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         "max-pass-rate-drop": { type: "string" },
         "max-scorer-mean-drop": { type: "string" },
@@ -115,6 +202,11 @@ export async function run(
   }
   if (positionals[0] !== "compare") {
     io.err(`Unknown command '${positionals[0]}'\n\n${USAGE}`);
+    return 2;
+  }
+
+  if (values.json && values.markdown) {
+    io.err("Use either --json or --markdown, not both.");
     return 2;
   }
 
@@ -169,6 +261,12 @@ export async function run(
     return 2;
   }
 
-  io.out(values.json ? JSON.stringify(data, null, 2) : formatText(data as CompareResponse));
+  io.out(
+    values.json
+      ? JSON.stringify(data, null, 2)
+      : values.markdown
+        ? formatMarkdown(data as CompareResponse)
+        : formatText(data as CompareResponse)
+  );
   return data.verdict === "fail" ? 1 : 0;
 }
