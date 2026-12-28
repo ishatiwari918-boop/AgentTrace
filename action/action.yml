@@ -1,0 +1,55 @@
+name: AgentTrace eval gate
+description: Runs your eval on the base commit and on the pull request commit, compares them, comments on the pull request and fails the check if quality dropped.
+
+inputs:
+  eval-command:
+    description: >
+      Command that runs your eval once and creates exactly one eval run. It receives AGENTTRACE_URL,
+      AGENTTRACE_API_KEY, AGENTTRACE_LABEL (base or head), AGENTTRACE_TARGET_DIR (the code to test) and
+      AGENTTRACE_SDK_DIR. The tsx command is on the PATH.
+    required: true
+  install-command:
+    description: Command that installs dependencies in each checkout. Leave empty to skip.
+    default: npm ci
+  compare-args:
+    description: Extra options for the comparison, for example "--max-regressions 0".
+    default: ""
+  base-sha:
+    description: Commit to use as the baseline. Defaults to the base of the pull request.
+    default: ""
+  github-token:
+    description: Token used to post the pull request comment. Defaults to the workflow's token.
+    default: ""
+  node-version:
+    description: Node version to use.
+    default: "22"
+
+outputs:
+  verdict:
+    description: pass or fail
+    value: ${{ steps.gate.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install the gate's dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}/../sdk
+      run: npm ci
+
+    - name: Run the eval gate
+      id: gate
+      shell: bash
+      working-directory: ${{ github.action_path }}/../sdk
+      env:
+        AT_EVAL_COMMAND: ${{ inputs.eval-command }}
+        AT_INSTALL_COMMAND: ${{ inputs.install-command }}
+        AT_COMPARE_ARGS: ${{ inputs.compare-args }}
+        AT_BASE_SHA: ${{ inputs.base-sha || github.event.pull_request.base.sha }}
+        AT_HEAD_DIR: ${{ github.workspace }}
+        AT_GITHUB_TOKEN: ${{ inputs.github-token || github.token }}
+      run: npx tsx ../action/gate.mjs
