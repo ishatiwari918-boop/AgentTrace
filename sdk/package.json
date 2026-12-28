@@ -4,10 +4,11 @@
   "description": "",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": { "agenttrace": "dist/cli.js" },
   "scripts": {
     "build": "tsc",
     "example": "tsx examples/send-one.ts",
-    "test": "node --import tsx --test tests/pricing.test.ts tests/tracer.test.ts tests/scorers.test.ts tests/eval.test.ts",
+    "test": "node --import tsx --test tests/pricing.test.ts tests/tracer.test.ts tests/scorers.test.ts tests/eval.test.ts tests/cli.test.ts",
     "bench": "tsx examples/bench.ts"
   },
   "keywords": [],
