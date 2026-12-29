@@ -22,7 +22,11 @@ App + SDK  ->  Ingestion API  ->  Queue  ->  Worker  ->  PostgreSQL
                                   GitHub Action  <-  Eval engine <-+
 ```
 
-Status: SDK, ingestion API, queue, worker (retries and dead-letter table), per-project rate limit, user accounts, project and API key management, and the query API (trace list, trace detail, stats) are built. The dashboard, eval engine and GitHub Action are planned.
+Status: built and tested are the SDK, the ingestion API, the queue and worker (retries and a
+dead-letter table), per-project rate limiting, user accounts, project and API key management,
+the query API (trace list, trace detail, stats), the eval system (datasets, runs, scorers,
+run comparison with a verdict) and the GitHub Action that blocks pull requests. The dashboard
+is planned, and so are publishing the SDK to npm and deploying AgentTrace.
 
 ## In scope (v1)
 - Nested spans (traces as trees)
@@ -30,7 +34,7 @@ Status: SDK, ingestion API, queue, worker (retries and dead-letter table), per-p
 - Reliable ingestion with retries and a dead-letter table
 - User accounts, projects owned by a user, API keys that can be created and revoked
 - Trace list, trace waterfall, latency/cost/error charts
-- Datasets, scorers (exact match, retrieval hit, LLM-as-judge), run comparison
+- Datasets, scorers (exact match, contains, retrieval hit, LLM-as-judge, latency and cost budgets), run comparison
 - GitHub Action that blocks PRs on regressions
 
 ## Out of scope (v1)
@@ -48,6 +52,10 @@ Status: SDK, ingestion API, queue, worker (retries and dead-letter table), per-p
 | spans | One row per step, UNIQUE (project_id, span_id) |
 | ingest_queue | Accepted requests waiting to be saved (JSONB payload, attempt counter, last error) |
 | dead_letter | Requests that failed 5 times, kept for inspection |
+| datasets | Named lists of test items, one name per project |
+| dataset_items | One test question: a stable key, the input, the expected result and metadata |
+| eval_runs | One run of a dataset: label, config, status (running or finished) and the computed summary |
+| eval_results | One result per item in a run: output, scores, latency, cost, optional error and trace id |
 
 A span has trace_id, span_id, parent_id, name, start/end time and, for LLM calls,
 model, token counts and estimated cost. Spans with the same trace_id form a tree
@@ -87,7 +95,38 @@ INGEST_MODE selects the behaviour:
   Here 202 means "accepted and queued", not yet saved.
 
 The worker claims up to WORKER_CLAIM requests in one transaction, inserts their
-spans, deletes the queue rows and commits. If a batch fails, the worker
+spans, deletes the queue rows and commits. If a batch fails, the worker falls back to
+handling the requests one at a time, each inside a savepoint, so one bad request cannot
+block the others. A request that fails has its attempt counter raised and its last error
+saved, and it is tried again later. After 5 failed attempts it is moved to the dead_letter
+table, where it stays for inspection instead of being retried forever.
+
+Because the insert uses ON CONFLICT DO NOTHING, a request that is processed twice (for
+example after a worker crash) creates no duplicate spans.
+
+## Reliability and performance
+Measured on a development laptop (details and method in benchmarks.md):
+- Bulk insert: 2,911 to 21,552 spans/s, about 7x faster than one INSERT per span.
+- Ingest: direct mode accepted 17,442 spans/s. Queue mode accepted 27,741 spans/s, and the
+  worker drained it at about 7,800 spans/s end to end.
+- Chaos test: a worker was killed 28 times while 600,000 spans were sent. None of the
+  acknowledged spans were lost or duplicated.
+- Query API at 1,000,000 spans (125,000 traces): trace list 9.5 ms, page 101 of the trace list
+  11.0 ms, errors-only list 13.6 ms, one trace 7.5 ms, 7-day statistics 464 ms (median).
+
+## Accounts and access
+- Users register with an email and password and log in to get a 7-day token.
+- Each project belongs to one user. A user can have up to 20 projects, and a project up to
+  10 active API keys.
+- API keys (at_ followed by 48 hex characters) are used by the SDK and the eval system. Only
+  a hash and a 7-character prefix are stored, and a revoked key stops working immediately.
+- User tokens are for the dashboard and for managing projects and keys.
+
+## Query API
+- Trace list: keyset pagination, newest first, with filters for status and name.
+- Trace detail: all spans of a trace in tree order (a depth-first walk that tolerates loops and
+  missing parents), with each span's depth and its offset from the start of the trace.
+- Stats: per-day totals and latency percentiles (p50 and p95), tokens, cost and error counts.
 
 ## Evaluation system
 
@@ -108,6 +147,28 @@ Goal: make a quality drop in an LLM app visible as a number, and let CI block a 
 - A scorer that throws is recorded as a failed score with the reason, so one broken scorer does not lose the whole run.
 - Limits: 500 items or results per request, 5,000 per dataset or run, 20 scorers per item.
 
-**Known limits**
+## CI gate
+
+The GitHub Action in `action/` turns the comparison into a pull request check.
+
+- **Self-contained.** The job starts its own Postgres and AgentTrace server, runs the eval on the base commit and on the pull request commit, and compares them. There is no stored baseline to keep in sync and no deployed server or secret to manage. The cost is that the baseline is re-run on every pull request, which is why the gate uses a fast, deterministic eval.
+- **Same questions for both sides.** The eval script and the dataset come from the pull request, and only the code under test changes between the two runs. A pull request that adds questions therefore cannot look like a regression.
+- **Exactly one run per side.** The gate finds each run by listing the runs before and after the eval command and requires exactly one new run, so a script that creates none or several is reported as a setup error instead of comparing the wrong runs.
+- **Three exit codes.** 0 means pass, 1 means a quality regression and 2 means the gate could not run, so a broken setup is never mistaken for either a pass or a regression.
+- **One comment, updated in place.** The comment carries a hidden marker, so a new push updates it instead of adding another.
+- **Tested before use.** The gate script runs on a laptop with the same inputs as in CI, using a toy eval first and then CodeMind.
+
+Example results (the full write-up is in `action/README.md`):
+
+![A pull request that passes the gate](images/eval-gate-pass.png)
+
+![A pull request that fails the gate](images/eval-gate-fail-summary.png)
+
+![The questions that regressed](images/eval-gate-fail-items.png)
+
+## Known limits
+- The rate limit and the login lockout are kept in memory, so each covers one API process. Several API servers would need a shared store such as Redis.
 - LLM judge scores vary between calls, so small differences are noise. Use a dataset of enough items and a limit larger than the noise.
 - Datasets are plain lists. There is no versioning, so changing an item changes what old runs mean. Add new items under new keys when you can.
+- The CI gate uses a retrieval-only eval, because a model call on every pull request would hit provider rate limits and give answers that vary between runs. Model-based evals are run by hand.
+- With a small dataset one item is a large share of the pass rate, so the gate is configured with `--max-regressions 0` as well as the default limits.
