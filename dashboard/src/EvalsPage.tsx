@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { listEvalRuns } from "./api";
 import type { EvalRun } from "./api";
 import { fmtCost, fmtDuration, fmtPct, fmtTime } from "./format";
@@ -7,14 +7,22 @@ import ProjectNav from "./ProjectNav";
 
 export default function EvalsPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const [runs, setRuns] = useState<EvalRun[] | null>(null);
   const [error, setError] = useState("");
+  const [base, setBase] = useState("");
+  const [head, setHead] = useState("");
+  const [strict, setStrict] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     listEvalRuns(id)
       .then((r) => {
-        if (!cancelled) setRuns(r.runs);
+        if (cancelled) return;
+        setRuns(r.runs);
+        const finished = r.runs.filter((x) => x.status === "finished");
+        setHead(finished[0] ? String(finished[0].id) : "");
+        setBase(finished[1] ? String(finished[1].id) : "");
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : "Could not load runs");
@@ -23,6 +31,15 @@ export default function EvalsPage() {
       cancelled = true;
     };
   }, [id]);
+
+  const finished = (runs ?? []).filter((r) => r.status === "finished");
+  const optionText = (r: EvalRun) => `#${r.id} ${r.label ?? ""} (${r.dataset})`;
+
+  function goCompare() {
+    const q = new URLSearchParams({ base, head });
+    if (strict) q.set("max_regressions", "0");
+    navigate(`/projects/${id}/evals/compare?${q.toString()}`);
+  }
 
   return (
     <div>
@@ -35,6 +52,39 @@ export default function EvalsPage() {
         <p className="muted">
           No eval runs yet. Run <code>evaluate()</code> from the SDK with an API key of this project.
         </p>
+      )}
+
+      {finished.length >= 2 && (
+        <div className="compare-bar">
+          <strong>Compare runs</strong>
+          <label>
+            Base (before)
+            <select value={base} onChange={(e) => setBase(e.target.value)}>
+              {finished.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {optionText(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Head (after)
+            <select value={head} onChange={(e) => setHead(e.target.value)}>
+              {finished.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {optionText(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} />
+            Fail on any regression
+          </label>
+          <button onClick={goCompare} disabled={!base || !head || base === head}>
+            Compare
+          </button>
+        </div>
       )}
 
       {runs !== null && runs.length > 0 && (

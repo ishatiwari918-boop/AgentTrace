@@ -18,3 +18,9 @@ export function fmtPct(fraction: number | null | undefined): string {
   if (fraction === null || fraction === undefined) return "-";
   return `${(Number(fraction) * 100).toFixed(1)}%`;
 }
+
+export function fmtSigned(n: number | null | undefined, digits = 1, suffix = ""): string {
+  if (n === null || n === undefined) return "-";
+  const v = Number(n);
+  return `${v > 0 ? "+" : ""}${v.toFixed(digits)}${suffix}`;
+}

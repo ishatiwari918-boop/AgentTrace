@@ -9,6 +9,7 @@ import ProjectPage from "./ProjectPage";
 import TracePage from "./TracePage";
 import EvalsPage from "./EvalsPage";
 import EvalRunPage from "./EvalRunPage";
+import ComparePage from "./ComparePage";
 
 export default function App() {
   // undefined = still checking, null = not logged in
@@ -50,6 +51,7 @@ export default function App() {
         <Route path="/projects/:id/traces" element={<ProjectPage />} />
         <Route path="/projects/:id/traces/:traceId" element={<TracePage />} />
         <Route path="/projects/:id/evals" element={<EvalsPage />} />
+        <Route path="/projects/:id/evals/compare" element={<ComparePage />} />
         <Route path="/projects/:id/evals/:runId" element={<EvalRunPage />} />
         <Route path="*" element={<p>Page not found.</p>} />
       </Routes>

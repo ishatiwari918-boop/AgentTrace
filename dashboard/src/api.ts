@@ -227,3 +227,40 @@ export function getEvalRun(projectId: string, runId: string) {
     `/v1/projects/${projectId}/eval/runs/${encodeURIComponent(runId)}`,
   );
 }
+
+export type CompareRegression = {
+  key: string;
+  head_missing: boolean;
+  head_error: string | null;
+  failed_scorers: { scorer: string; score: number | null; reason?: string | null }[];
+};
+
+export type Delta = { base: number | null; head: number | null; delta: number | null };
+export type Change = { base: number | null; head: number | null; change_pct: number | null };
+
+export type CompareResponse = {
+  dataset: string;
+  base: { id: number; label: string | null };
+  head: { id: number; label: string | null };
+  verdict: "pass" | "fail";
+  reasons: string[];
+  items: {
+    total: number;
+    regressed: number;
+    improved: number;
+    unchanged_pass: number;
+    unchanged_fail: number;
+  };
+  regressions: CompareRegression[];
+  improvements: { key: string }[];
+  pass_rate: Delta;
+  scorers: Record<string, Delta>;
+  latency_p95_ms: Change;
+  cost_usd: Change;
+};
+
+export function compareEvalRuns(projectId: string, base: string, head: string, maxRegressions: string) {
+  const q = new URLSearchParams({ base, head });
+  if (maxRegressions !== "") q.set("max_regressions", maxRegressions);
+  return request<CompareResponse>(`/v1/projects/${projectId}/eval/compare?${q.toString()}`);
+}

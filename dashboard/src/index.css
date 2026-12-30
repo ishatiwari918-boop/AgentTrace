@@ -209,3 +209,24 @@ h3 { margin: 22px 0 10px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #8b93a1; }
 .check input { padding: 0; }
 .check { flex-direction: row; }
+
+.compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  background: #171a21;
+  border: 1px solid #262b36;
+  border-radius: 8px;
+}
+.compare-bar strong { align-self: center; }
+
+.verdict { padding: 14px 18px; border-radius: 8px; margin: 16px 0; font-size: 16px; }
+.verdict ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+.verdict.pass { background: #1b2a1f; border: 1px solid #2f5a3a; color: #6fd491; }
+.verdict.fail { background: #3a1d22; border: 1px solid #6b2a33; color: #ff9aa5; }
+
+.pos { color: #6fd491; }
+.neg { color: #ff9aa5; }
