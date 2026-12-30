@@ -13,3 +13,8 @@ export function fmtCost(usd: number): string {
 export function fmtTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
+
+export function fmtPct(fraction: number | null | undefined): string {
+  if (fraction === null || fraction === undefined) return "-";
+  return `${(Number(fraction) * 100).toFixed(1)}%`;
+}

@@ -16,6 +16,9 @@ export default function ProjectNav({ id }: { id: string }) {
         <NavLink to={`/projects/${id}/traces`} className={cls}>
           Traces
         </NavLink>
+        <NavLink to={`/projects/${id}/evals`} className={cls}>
+          Evals
+        </NavLink>
       </div>
     </div>
   );

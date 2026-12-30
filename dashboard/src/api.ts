@@ -181,3 +181,49 @@ export type Stats = {
 export function getStats(projectId: string, days: number) {
   return request<Stats>(`/v1/projects/${projectId}/stats?days=${days}`);
 }
+
+export type EvalScorerStat = { mean: number; pass_rate: number; count: number };
+
+export type EvalSummary = {
+  items_expected: number;
+  items_completed: number;
+  items_missing: number;
+  items_errored: number;
+  pass_rate: number;
+  scorers: Record<string, EvalScorerStat>;
+  latency_ms: { avg: number | null; p50: number | null; p95: number | null } | null;
+  cost_usd: number | null;
+};
+
+export type EvalRun = {
+  id: number;
+  dataset: string;
+  label: string | null;
+  status: string;
+  config: Record<string, unknown> | null;
+  summary: EvalSummary | null;
+  started_at: string;
+  finished_at: string | null;
+};
+
+export type ScoreEntry = { score: number; passed: boolean; reason?: string };
+
+export type EvalResult = {
+  key: string;
+  output: unknown;
+  scores: Record<string, ScoreEntry>;
+  trace_id: string | null;
+  latency_ms: number | null;
+  cost_usd: number | null;
+  error: string | null;
+};
+
+export function listEvalRuns(projectId: string) {
+  return request<{ runs: EvalRun[] }>(`/v1/projects/${projectId}/eval/runs`);
+}
+
+export function getEvalRun(projectId: string, runId: string) {
+  return request<{ run: EvalRun; results: EvalResult[] }>(
+    `/v1/projects/${projectId}/eval/runs/${encodeURIComponent(runId)}`,
+  );
+}

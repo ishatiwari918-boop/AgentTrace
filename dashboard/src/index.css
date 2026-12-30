@@ -200,3 +200,12 @@ pre {
 }
 .chart-card h4 { margin: 0 0 10px; color: #8b93a1; font-size: 13px; }
 @media (max-width: 800px) { .chart-grid { grid-template-columns: 1fr; } }
+
+.badge.ok { background: #1b2a1f; color: #6fd491; }
+.badge.warn { background: #3a2f17; color: #f0c36c; }
+.badge.gap { margin-right: 6px; }
+tr.clickable { cursor: pointer; }
+h3 { margin: 22px 0 10px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #8b93a1; }
+.check input { padding: 0; }
+.check { flex-direction: row; }
