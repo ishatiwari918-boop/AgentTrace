@@ -157,3 +157,27 @@ export function getTrace(projectId: string, traceId: string) {
     `/v1/projects/${projectId}/traces/${encodeURIComponent(traceId)}`,
   );
 }
+
+export type StatsTotals = {
+  traces: number;
+  error_spans: number;
+  avg_ms: number | null;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+};
+
+export type StatsDay = StatsTotals & { day: string };
+
+export type Stats = {
+  days: number;
+  timezone: string;
+  totals: StatsTotals;
+  series: StatsDay[];
+};
+
+export function getStats(projectId: string, days: number) {
+  return request<Stats>(`/v1/projects/${projectId}/stats?days=${days}`);
+}

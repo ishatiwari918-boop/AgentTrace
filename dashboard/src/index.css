@@ -182,3 +182,21 @@ pre {
   border-radius: 6px;
   font-size: 13px;
 }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid #262b36; margin-bottom: 20px; }
+.tab { padding: 10px 16px; color: #8b93a1; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab:hover { color: #e6e8eb; }
+.tab.active { color: #e6e8eb; border-bottom-color: #4f7cff; }
+
+.toolbar { display: flex; justify-content: space-between; align-items: center; }
+.toolbar h2 { margin: 0; }
+
+.chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
+.chart-card {
+  padding: 14px 16px 8px;
+  background: #171a21;
+  border: 1px solid #262b36;
+  border-radius: 8px;
+}
+.chart-card h4 { margin: 0 0 10px; color: #8b93a1; font-size: 13px; }
+@media (max-width: 800px) { .chart-grid { grid-template-columns: 1fr; } }

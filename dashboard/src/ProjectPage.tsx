@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { listTraces } from "./api";
 import type { TraceFilters, TraceRow } from "./api";
 import { fmtCost, fmtDuration, fmtTime } from "./format";
+import ProjectNav from "./ProjectNav";
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -55,12 +56,7 @@ export default function ProjectPage() {
 
   return (
     <div>
-      <p>
-        <Link to="/" className="muted">
-          &larr; Projects
-        </Link>
-      </p>
-      <h2>Traces</h2>
+      <ProjectNav id={id} />
 
       <form className="inline-form" onSubmit={applyFilters}>
         <select value={statusInput} onChange={(e) => setStatusInput(e.target.value)}>

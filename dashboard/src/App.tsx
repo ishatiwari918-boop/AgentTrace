@@ -4,6 +4,7 @@ import { clearToken, getMe, getToken } from "./api";
 import type { User } from "./api";
 import AuthPage from "./AuthPage";
 import ProjectsPage from "./ProjectsPage";
+import OverviewPage from "./OverviewPage";
 import ProjectPage from "./ProjectPage";
 import TracePage from "./TracePage";
 
@@ -43,7 +44,8 @@ export default function App() {
       </header>
       <Routes>
         <Route path="/" element={<ProjectsPage />} />
-        <Route path="/projects/:id" element={<ProjectPage />} />
+        <Route path="/projects/:id" element={<OverviewPage />} />
+        <Route path="/projects/:id/traces" element={<ProjectPage />} />
         <Route path="/projects/:id/traces/:traceId" element={<TracePage />} />
         <Route path="*" element={<p>Page not found.</p>} />
       </Routes>

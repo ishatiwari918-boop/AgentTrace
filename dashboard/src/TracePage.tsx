@@ -41,7 +41,7 @@ export default function TracePage() {
 
   const back = (
     <p>
-      <Link to={`/projects/${id}`} className="muted">
+            <Link to={`/projects/${id}/traces`} className="muted">
         &larr; Traces
       </Link>
     </p>
