@@ -172,3 +172,23 @@ Example results (the full write-up is in `action/README.md`):
 - Datasets are plain lists. There is no versioning, so changing an item changes what old runs mean. Add new items under new keys when you can.
 - The CI gate uses a retrieval-only eval, because a model call on every pull request would hit provider rate limits and give answers that vary between runs. Model-based evals are run by hand.
 - With a small dataset one item is a large share of the pass rate, so the gate is configured with `--max-regressions 0` as well as the default limits.
+
+## Dashboard
+
+The dashboard is a separate single-page app in `dashboard/` (React, TypeScript, Vite, React Router, Recharts). It only reads data through the same API.
+
+![Overview page with traces, errors, latency and cost charts](images/dashboard-overview.png)
+
+![Trace list with status and name filters](images/dashboard-traces.png)
+
+![Span waterfall of one trace with an error](images/dashboard-trace-detail.png)
+
+![Comparing two eval runs: verdict, scorer changes and regressed items](images/dashboard-eval-compare.png)
+
+Decisions worth knowing:
+
+- **Two kinds of credentials stay separate.** The SDK and CI gate use API keys. The dashboard uses a login token. So the dashboard cannot call `/v1/eval/*` directly; it uses read-only twins under `/v1/projects/:id/eval/*` that check the project belongs to the user. Another user's project or run returns 404.
+- **CORS is an allow list.** The server only answers browsers from the origins in `CORS_ORIGINS` (default `http://localhost:5173`).
+- **The waterfall is drawn from data the API prepares.** The trace endpoint returns spans already in tree order with `depth`, `offset_ms` and `duration_ms`, so the page only places bars.
+- **Pagination uses the API cursor.** "Load more" sends `next_cursor`, so the list stays correct even when new traces arrive while someone is browsing.
+- **Known limit:** the login token is kept in local storage, which any script on the page could read. This is acceptable for a developer tool with no third-party scripts; a hosted multi-tenant product would use an HttpOnly cookie instead.

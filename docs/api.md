@@ -210,3 +210,15 @@ The verdict is `fail` if any limit is broken, or if a scorer that ran in the bas
 `regressions` and `improvements` list at most 100 items each (the counts in `items` are always exact).
 
 Errors: `400` missing or invalid parameters or different datasets, `404` unknown run, `409` a run is not finished.
+
+## Eval endpoints for the dashboard (login token required)
+
+These are read-only and mirror the API-key endpoints above, but use the login token and check that the project belongs to you. Someone else's project or run returns 404.
+
+| Method and path | Success |
+|---|---|
+| `GET /v1/projects/:id/eval/runs?limit=50` | 200 `{ runs: [ { id, dataset, label, status, config, summary, started_at, finished_at } ] }`, newest first (`limit` 1 to 100) |
+| `GET /v1/projects/:id/eval/runs/:runId` | 200 `{ run, results: [ { key, output, scores, trace_id, latency_ms, cost_usd, error } ] }` |
+| `GET /v1/projects/:id/eval/compare?base=&head=&max_regressions=` | 200, same body as `GET /v1/eval/compare`. Only the optional `max_regressions` limit is supported here; the other limits use their defaults. |
+
+Errors: `400` bad parameters or different datasets, `404` unknown project or run, `409` a run is not finished.

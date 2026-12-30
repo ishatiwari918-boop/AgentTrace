@@ -1,32 +1,37 @@
-# React + TypeScript + Vite
+# AgentTrace dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React dashboard for AgentTrace: log in, create projects, browse traces with a span waterfall, see usage charts, and compare eval runs.
 
-Currently, two official plugins are available:
+Built with React, TypeScript, Vite, React Router and Recharts.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run it locally
 
-## React Compiler
+You need the API server running first (see the repository README), by default at `http://localhost:4000`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Open http://localhost:5173.
+
+To use a different API address, create a file named `.env.local` in this folder:
+
+```
+VITE_API_URL=https://your-api.example.com
+```
+
+The API only accepts requests from allowed origins. Set `CORS_ORIGINS` on the server (comma separated, default `http://localhost:5173`) to the address of the dashboard.
+
+## Pages
+
+- **Projects**: list and create projects. The API key is shown once, right after creation.
+- **Overview**: traces, errors, latency (p50 and p95), tokens and cost per day.
+- **Traces**: newest first, filter by status or name, load more.
+- **Trace detail**: span waterfall; click a span to see input, output, model, tokens and cost.
+- **Evals**: eval runs, per-item results, and a compare view with a pass or fail verdict.
+
+## Notes
+
+- The dashboard signs in with a login token (valid 7 days), kept in the browser's local storage. API keys (`at_...`) are only for the SDK.
+- The dashboard only reads data. Traces and eval runs are sent by the SDK.
