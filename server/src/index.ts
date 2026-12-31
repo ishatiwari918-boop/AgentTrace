@@ -18,3 +18,10 @@ server.on("error", (err: NodeJS.ErrnoException) => {
   }
   process.exit(1);
 });
+
+// Hosts send SIGTERM when they restart the service: stop taking new connections, then exit.
+process.on("SIGTERM", () => {
+  console.log("SIGTERM received, shutting down");
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 10_000).unref();
+});

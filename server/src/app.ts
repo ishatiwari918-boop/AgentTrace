@@ -16,6 +16,8 @@ import evalDashboard from "./eval-dashboard";
 
 export function createApp() {
     const app = express();
+      // Behind a proxy (Render), tell Express how many proxy hops to trust so req.ip is the real caller.
+  if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
   const allowedOrigins = (process.env.CORS_ORIGINS ?? "http://localhost:5173,http://127.0.0.1:5173")
     .split(",")
