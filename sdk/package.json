@@ -1,19 +1,38 @@
 {
-  "name": "agenttrace",
-  "version": "1.0.0",
-  "description": "",
+   "name": "@ishatiwari/agenttrace",
+  "version": "0.1.0",
+  "description": "Tracing and evaluation SDK for LLM apps: send spans to AgentTrace, run evals, and gate pull requests on quality regressions.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "bin": { "agenttrace": "dist/cli.js" },
+  "files": ["dist", "README.md", "LICENSE"],
+    "publishConfig": { "access": "public" },
   "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc",
     "example": "tsx examples/send-one.ts",
     "test": "node --import tsx --test tests/pricing.test.ts tests/tracer.test.ts tests/scorers.test.ts tests/eval.test.ts tests/cli.test.ts",
-    "bench": "tsx examples/bench.ts"
+    "bench": "tsx examples/bench.ts",
+    "prepublishOnly": "npm run clean && npm run build && npm test"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": ["llm", "ai", "agents", "observability", "tracing", "evaluation", "evals", "monitoring"],
+  "author": "Isha Tiwari",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ishatiwari918-boop/agenttrace.git",
+    "directory": "sdk"
+  },
+  "homepage": "https://github.com/ishatiwari918-boop/agenttrace#readme",
+  "bugs": { "url": "https://github.com/ishatiwari918-boop/agenttrace/issues" },
+  "engines": { "node": ">=18" },
   "type": "commonjs",
   "devDependencies": {
     "@types/node": "^26.6.12",
