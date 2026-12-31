@@ -30,9 +30,10 @@ export function createApp() {
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", async (_req, res) => {
-    try {
+        try {
       await pool.query("SELECT 1");
-    } catch {
+    } catch (err) {
+      console.error("health check: database unreachable:", (err as Error).message);
       res.status(500).json({ status: "error", db: "down" });
       return;
     }
