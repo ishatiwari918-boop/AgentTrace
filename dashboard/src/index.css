@@ -230,3 +230,5 @@ h3 { margin: 22px 0 10px; }
 
 .pos { color: #6fd491; }
 .neg { color: #ff9aa5; }
+.wf-bar.kind-retrieval { background: #3fae6a; }
+.wf-bar.kind-tool { background: #f0a43c; }
