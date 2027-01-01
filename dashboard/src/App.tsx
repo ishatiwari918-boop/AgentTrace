@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { clearToken, getMe, getToken } from "./api";
 import type { User } from "./api";
 import AuthPage from "./AuthPage";
@@ -53,7 +53,7 @@ export default function App() {
         <Route path="/projects/:id/evals" element={<EvalsPage />} />
         <Route path="/projects/:id/evals/compare" element={<ComparePage />} />
         <Route path="/projects/:id/evals/:runId" element={<EvalRunPage />} />
-        <Route path="*" element={<p>Page not found.</p>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>
   );
